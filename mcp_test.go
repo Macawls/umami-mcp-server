@@ -9,6 +9,37 @@ import (
 	"testing"
 )
 
+func TestMCPServer_RunRequestIDs(t *testing.T) {
+	input := strings.Join([]string{
+		`{"jsonrpc":"2.0","method":"notifications/initialized"}`,
+		`{"jsonrpc":"2.0","id":9007199254740993,"method":"initialize"}`,
+		`{"jsonrpc":"2.0","id":"9007199254740993","method":"unknown"}`,
+		`{"jsonrpc":"2.0","id":1,"method":"initialize"} {}`,
+	}, "\n")
+	var output strings.Builder
+	server := &MCPServer{stdin: strings.NewReader(input), stdout: &output}
+	if err := server.Run(); err != nil {
+		t.Fatal(err)
+	}
+
+	lines := strings.Split(strings.TrimSpace(output.String()), "\n")
+	wantIDs := []string{"9007199254740993", `"9007199254740993"`, "null"}
+	if len(lines) != len(wantIDs) {
+		t.Fatalf("unexpected responses: %s", output.String())
+	}
+	for i, line := range lines {
+		var resp struct {
+			ID json.RawMessage `json:"id"`
+		}
+		if err := json.Unmarshal([]byte(line), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if string(resp.ID) != wantIDs[i] {
+			t.Errorf("response %d: got ID %s, want %s", i, resp.ID, wantIDs[i])
+		}
+	}
+}
+
 func TestMCPServer_HandleInitialize(t *testing.T) {
 	server := &MCPServer{client: &UmamiClient{}}
 

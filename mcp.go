@@ -33,30 +33,15 @@ func NewMCPServer(client *UmamiClient) *MCPServer {
 func (s *MCPServer) Run() error {
 	scanner := bufio.NewScanner(s.stdin)
 	for scanner.Scan() {
-		var rawMsg json.RawMessage
-		if err := json.Unmarshal(scanner.Bytes(), &rawMsg); err != nil {
+		var req Request
+		if err := json.Unmarshal(scanner.Bytes(), &req); err != nil {
 			s.send(Response{JSONRPC: "2.0", ID: nil, Error: &Error{Code: -32700, Message: "Parse error"}})
 			continue
 		}
 
-		var msgType struct {
-			ID     any    `json:"id"`
-			Method string `json:"method"`
-		}
-		if err := json.Unmarshal(rawMsg, &msgType); err != nil {
-			s.send(Response{JSONRPC: "2.0", ID: nil, Error: &Error{Code: -32700, Message: "Parse error"}})
-			continue
-		}
-
-		if msgType.ID != nil {
-			var req Request
-			if err := json.Unmarshal(rawMsg, &req); err != nil {
-				s.send(Response{JSONRPC: "2.0", ID: nil, Error: &Error{Code: -32700, Message: "Parse error"}})
-				continue
-			}
+		if req.ID != nil {
 			s.send(s.HandleRequest(req))
 		}
-		// Notifications (no id): silently ignore
 	}
 	return scanner.Err()
 }
