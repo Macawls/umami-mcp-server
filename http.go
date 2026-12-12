@@ -4,25 +4,24 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
-	"fmt"
+	"errors"
 	"io"
 	"log"
 	"net/http"
 	"strings"
 	"sync"
-	"sync/atomic"
+	"time"
 )
 
 const maxBodySize = 1 << 20 // 1 MB
 
-type session struct {
-	server *MCPServer
-}
-
 type HTTPHandler struct {
-	sessions       sync.Map
-	sessionCount   atomic.Int64
+	mu             sync.Mutex
+	sessions       map[string]*session
+	pending        int
 	maxSessions    int
+	idleTimeout    time.Duration
+	now            func() time.Time
 	allowedOrigins []string
 }
 
@@ -31,6 +30,9 @@ func NewHTTPHandler(allowedOrigins []string, maxSessions int) *HTTPHandler {
 		maxSessions = 1000
 	}
 	return &HTTPHandler{
+		sessions:       make(map[string]*session),
+		idleTimeout:    30 * time.Minute,
+		now:            time.Now,
 		allowedOrigins: allowedOrigins,
 		maxSessions:    maxSessions,
 	}
@@ -83,45 +85,45 @@ func (h *HTTPHandler) handlePost(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var msg struct {
-		ID     any    `json:"id"`
-		Method string `json:"method"`
-	}
-	if err := json.Unmarshal(body, &msg); err != nil {
-		writeJSONRPCError(w, nil, &Error{Code: -32700, Message: "Parse error"})
-		return
-	}
-
-	if msg.ID == nil {
-		w.WriteHeader(http.StatusAccepted)
-		return
-	}
-
 	var req Request
 	if err := json.Unmarshal(body, &req); err != nil {
 		writeJSONRPCError(w, nil, &Error{Code: -32700, Message: "Parse error"})
 		return
 	}
 
-	if req.Method == "initialize" {
+	if req.ID != nil && req.Method == "initialize" {
 		h.handleInitialize(w, r, req)
 		return
 	}
 
 	sessionID := r.Header.Get("Mcp-Session-Id")
 	if sessionID == "" {
+		if req.ID == nil {
+			w.WriteHeader(http.StatusAccepted)
+			return
+		}
 		http.Error(w, "Missing Mcp-Session-Id header", http.StatusBadRequest)
 		return
 	}
 
-	val, ok := h.sessions.Load(sessionID)
-	if !ok {
+	sess := h.acquireSession(sessionID)
+	if sess == nil {
 		http.Error(w, "Invalid session", http.StatusNotFound)
 		return
 	}
+	defer h.releaseSession(sess)
 
-	sess := val.(*session)
+	if req.ID == nil {
+		w.WriteHeader(http.StatusAccepted)
+		return
+	}
+
 	resp := sess.server.HandleRequest(req)
+	if resp.Error != nil && errors.Is(resp.Error.cause, errTokenRejected) {
+		h.deleteSession(sessionID)
+		http.Error(w, "Invalid session", http.StatusNotFound)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	data, _ := json.Marshal(resp)
@@ -193,14 +195,6 @@ func (h *HTTPHandler) handleInitialize(w http.ResponseWriter, r *http.Request, r
 		return
 	}
 
-	if int(h.sessionCount.Load()) >= h.maxSessions {
-		writeJSONRPCError(w, req.ID, &Error{
-			Code:    -32603,
-			Message: "Maximum sessions reached",
-		})
-		return
-	}
-
 	var client *UmamiClient
 	if creds.apiKey != "" {
 		client = NewUmamiClientWithAPIKey(creds.host, creds.apiKey)
@@ -210,27 +204,25 @@ func (h *HTTPHandler) handleInitialize(w http.ResponseWriter, r *http.Request, r
 	if teamID := r.Header.Get("X-Umami-Team-Id"); teamID != "" {
 		client.teamID = teamID
 	}
-	if err := client.Authenticate(); err != nil {
+	sessionID, sess, err := h.openSession(r.Context(), client)
+	if err != nil {
 		writeJSONRPCError(w, req.ID, &Error{
 			Code:    -32603,
-			Message: fmt.Sprintf("Authentication failed: %v", err),
+			Message: err.Error(),
 		})
 		return
 	}
 
-	sessionID := generateSessionID()
-	srv := NewMCPServer(client)
-	h.sessions.Store(sessionID, &session{server: srv})
-	h.sessionCount.Add(1)
+	defer h.releaseSession(sess)
 
-	resp := srv.HandleRequest(req)
+	resp := sess.server.HandleRequest(req)
 
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Mcp-Session-Id", sessionID)
 	data, _ := json.Marshal(resp)
-	_, _ = w.Write(data)
-
-	log.Printf("New session %s for %s", sessionID, creds.host)
+	if _, err := w.Write(data); err != nil || r.Context().Err() != nil {
+		h.deleteSession(sessionID)
+	}
 }
 
 func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
@@ -240,12 +232,11 @@ func (h *HTTPHandler) handleDelete(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if _, ok := h.sessions.LoadAndDelete(sessionID); !ok {
+	if !h.deleteSession(sessionID) {
 		http.Error(w, "Invalid session", http.StatusNotFound)
 		return
 	}
 
-	h.sessionCount.Add(-1)
 	w.WriteHeader(http.StatusOK)
 }
 

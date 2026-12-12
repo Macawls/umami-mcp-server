@@ -411,6 +411,7 @@ For clients that use a `command` field (Claude Desktop, Cursor, etc.):
 | `PORT` | `8080` | HTTP server port |
 | `ALLOWED_ORIGINS` | `*` | Comma-separated CORS allowed origins |
 | `MAX_SESSIONS` | `1000` | Maximum concurrent HTTP sessions |
+| `SESSION_IDLE_TIMEOUT` | `30m` | Idle time before an HTTP session expires. Use a positive duration such as `10m` or `1h`. |
 
 ### Config File
 
@@ -451,6 +452,8 @@ TRANSPORT=http PORT=9999 ./umami-mcp-server
 ```
 
 Credentials are passed via `X-Umami-*` headers on the `initialize` request. The response includes a `Mcp-Session-Id` header for subsequent requests.
+
+The idle timer starts when the last request finishes. Requests and notifications with a valid session ID refresh it. After expiration the server returns HTTP 404 and the client must initialize a new session. Clients can free a slot immediately by sending `DELETE` to `/mcp` with their session ID.
 
 Docker defaults to HTTP mode:
 

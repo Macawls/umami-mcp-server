@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -12,6 +13,8 @@ import (
 )
 
 const metricTypePath = "path"
+
+var errTokenRejected = errors.New("Umami rejected the login token (HTTP 401)")
 
 type UmamiClient struct {
 	baseURL     string
@@ -75,6 +78,10 @@ func validateBaseURL(baseURL string) error {
 }
 
 func (c *UmamiClient) Authenticate() error {
+	return c.authenticate(context.Background())
+}
+
+func (c *UmamiClient) authenticate(ctx context.Context) error {
 	if err := validateBaseURL(c.baseURL); err != nil {
 		return err
 	}
@@ -89,7 +96,7 @@ func (c *UmamiClient) Authenticate() error {
 
 	data, _ := json.Marshal(payload)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/auth/login", bytes.NewReader(data))
@@ -114,10 +121,14 @@ func (c *UmamiClient) Authenticate() error {
 	if err := json.NewDecoder(resp.Body).Decode(&result); err != nil {
 		return fmt.Errorf("failed to decode auth response: %w", err)
 	}
+	if strings.TrimSpace(result.Token) == "" {
+		return errors.New("Umami login did not return an authentication token")
+	}
 
 	c.token = result.Token
 	return nil
 }
+
 func (c *UmamiClient) doRequest(path string, params map[string]string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -147,6 +158,10 @@ func (c *UmamiClient) doRequest(path string, params map[string]string) ([]byte, 
 		return nil, err
 	}
 	defer func() { _ = resp.Body.Close() }()
+
+	if resp.StatusCode == http.StatusUnauthorized && c.apiKey == "" {
+		return nil, errTokenRejected
+	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

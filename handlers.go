@@ -5,6 +5,10 @@ import (
 	"fmt"
 )
 
+func umamiError(resource string, err error) *Error {
+	return &Error{Code: -32603, Message: fmt.Sprintf("Failed to get %s: %v", resource, err), cause: err}
+}
+
 func (s *MCPServer) execGetWebsites(args json.RawMessage) (any, *Error) {
 	var params struct {
 		IncludeTeams bool `json:"includeTeams"`
@@ -16,7 +20,7 @@ func (s *MCPServer) execGetWebsites(args json.RawMessage) (any, *Error) {
 
 	websites, err := s.client.GetWebsites(params.IncludeTeams)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get websites: %v", err)}
+		return nil, umamiError("websites", err)
 	}
 
 	data, _ := json.MarshalIndent(websites, "", "  ")
@@ -56,7 +60,7 @@ func (s *MCPServer) dateRangeQuery(
 
 	result, err := query(params.WebsiteID, normalizeDate(params.StartDate), normalizeDate(params.EndDate))
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get %s: %v", errLabel, err)}
+		return nil, umamiError(errLabel, err)
 	}
 
 	return textContent(result), nil
@@ -93,7 +97,7 @@ func (s *MCPServer) execGetPageViews(args json.RawMessage) (any, *Error) {
 
 	pageviews, err := s.client.GetPageViews(params.WebsiteID, params.StartDate, params.EndDate, params.Unit)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get page views: %v", err)}
+		return nil, umamiError("page views", err)
 	}
 
 	data, _ := json.MarshalIndent(pageviews, "", "  ")
@@ -133,7 +137,7 @@ func (s *MCPServer) execGetMetrics(args json.RawMessage) (any, *Error) {
 		params.WebsiteID, params.StartDate, params.EndDate, params.MetricType, params.Limit,
 	)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get metrics: %v", err)}
+		return nil, umamiError("metrics", err)
 	}
 
 	data, _ := json.MarshalIndent(metrics, "", "  ")
@@ -160,7 +164,7 @@ func (s *MCPServer) execGetActive(args json.RawMessage) (any, *Error) {
 
 	active, err := s.client.GetActive(params.WebsiteID)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get active visitors: %v", err)}
+		return nil, umamiError("active visitors", err)
 	}
 
 	data, _ := json.MarshalIndent(active, "", "  ")
@@ -197,7 +201,7 @@ func (s *MCPServer) execGetSessions(args json.RawMessage) (any, *Error) {
 		params.WebsiteID, params.StartDate, params.EndDate, params.Search, params.Page, params.PageSize,
 	)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get sessions: %v", err)}
+		return nil, umamiError("sessions", err)
 	}
 
 	data, _ := json.MarshalIndent(sessions, "", "  ")
@@ -241,7 +245,7 @@ func (s *MCPServer) execGetSessionActivity(args json.RawMessage) (any, *Error) {
 		params.WebsiteID, params.SessionID, params.StartDate, params.EndDate,
 	)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get session activity: %v", err)}
+		return nil, umamiError("session activity", err)
 	}
 
 	data, _ := json.MarshalIndent(activity, "", "  ")
