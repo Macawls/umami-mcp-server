@@ -33,6 +33,7 @@ type Response struct {
 type Error struct {
 	Code    int    `json:"code"`
 	Message string `json:"message"`
+	cause   error
 }
 
 func newHTTPHandlerFromEnv() *HTTPHandler {

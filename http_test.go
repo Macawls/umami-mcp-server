@@ -119,6 +119,90 @@ func TestHTTP_InitializeMissingCredentials(t *testing.T) {
 	}
 }
 
+func assertUpstreamError(t *testing.T, w *httptest.ResponseRecorder) {
+	t.Helper()
+	var resp Response
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.Error == nil || resp.Error.Code != -32603 {
+		t.Fatalf("expected an upstream error, got %s", w.Body)
+	}
+}
+
+func TestHTTP_RejectsEmptyLoginToken(t *testing.T) {
+	umami := setupTestUmamiServer()
+	defer umami.Close()
+	for _, body := range []string{`{"partialToken":"pending"}`, `{"token":""}`, `{"token":"  "}`} {
+		t.Run(body, func(t *testing.T) {
+			incomplete := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = fmt.Fprint(w, body)
+			}))
+			defer incomplete.Close()
+			h := NewHTTPHandler(nil, 1)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, initializeRequest(incomplete.URL))
+
+			assertUpstreamError(t, w)
+			if w.Header().Get("Mcp-Session-Id") != "" {
+				t.Fatalf("accepted login without a usable token: %s", w.Body)
+			}
+			_ = initializeSession(t, h, umami.URL)
+		})
+	}
+}
+
+func TestHTTP_UpstreamAuthFailure(t *testing.T) {
+	const tool = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"get_websites"}}`
+	const resource = `{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"umami://websites"}}`
+	const list = `{"jsonrpc":"2.0","id":3,"method":"tools/list"}`
+	for _, tt := range []struct {
+		name       string
+		body       string
+		apiKey     string
+		upstream   int
+		wantStatus int
+	}{
+		{"rejected token on tool", tool, "", 401, 404},
+		{"rejected token on resource", resource, "", 401, 404},
+		{"permission denied", tool, "", 403, 200},
+		{"upstream error", tool, "", 500, 200},
+		{"API key", tool, "test-key", 401, 200},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			umami := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/api/auth/login" {
+					_, _ = fmt.Fprint(w, `{"token":"test-token"}`)
+					return
+				}
+				http.Error(w, "API error 401", tt.upstream)
+			}))
+			defer umami.Close()
+			h := NewHTTPHandler(nil, 1)
+			req := initializeRequest(umami.URL)
+			req.Header.Set("X-Umami-Api-Key", tt.apiKey)
+			w := httptest.NewRecorder()
+			h.ServeHTTP(w, req)
+			id := w.Header().Get("Mcp-Session-Id")
+			if id == "" {
+				t.Fatalf("initialize failed: %s", w.Body)
+			}
+			result := sessionPost(h, id, tt.body)
+			if result.Code != tt.wantStatus {
+				t.Errorf("upstream %d returned HTTP %d, want %d", tt.upstream, result.Code, tt.wantStatus)
+			}
+			if got := sessionPost(h, id, list).Code; got != tt.wantStatus {
+				t.Fatalf("follow-up request returned HTTP %d, want %d", got, tt.wantStatus)
+			}
+			if tt.wantStatus == http.StatusNotFound {
+				_ = initializeSession(t, h, umami.URL)
+				return
+			}
+			assertUpstreamError(t, result)
+		})
+	}
+}
+
 func TestHTTP_InitializeHostMissingScheme(t *testing.T) {
 	handler := NewHTTPHandler(nil, 0)
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize"}`

@@ -4,6 +4,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"io"
 	"log"
 	"net/http"
@@ -118,6 +119,11 @@ func (h *HTTPHandler) handlePost(w http.ResponseWriter, r *http.Request) {
 	}
 
 	resp := sess.server.HandleRequest(req)
+	if resp.Error != nil && errors.Is(resp.Error.cause, errTokenRejected) {
+		h.deleteSession(sessionID)
+		http.Error(w, "Invalid session", http.StatusNotFound)
+		return
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	data, _ := json.Marshal(resp)

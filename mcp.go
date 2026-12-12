@@ -290,7 +290,7 @@ func (s *MCPServer) processResourcesRead(rawParams json.RawMessage) (any, *Error
 
 	websites, err := s.client.GetWebsites(false)
 	if err != nil {
-		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get websites: %v", err)}
+		return nil, umamiError("websites", err)
 	}
 
 	data, err := json.Marshal(websites)
