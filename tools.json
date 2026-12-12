@@ -15,7 +15,7 @@
   },
   {
     "name": "get_stats",
-    "description": "Get aggregated statistics for a website. Returns flat numeric fields: pageviews, visitors (unique sessions), visits, bounces, and totaltime. May include a 'comparison' object with the same fields representing the previous period of the same length. IMPORTANT: First check website createdAt date. If requesting 'last X days', verify that X days ago is after createdAt - if not, adjust start_date to createdAt. Note: 'visitors' = unique sessions, 'bounces' = single-pageview sessions, 'totaltime' = sum of time between pageviews (excludes bounces).",
+    "description": "Get website totals for the date range. Returns pageviews, visitors (unique sessions), visits, bounces and totaltime (total visit duration in seconds). A comparison object may contain totals for the previous period. Check createdAt with get_websites before choosing the start date.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -70,7 +70,7 @@
   },
   {
     "name": "get_metrics",
-    "description": "Get metrics for a website. Returns array with 'x' (metric value) and 'y' (count). For 'url'/'path': page paths without query params. For 'referrer': traffic sources (empty string = direct). For 'browser/os/device': user agents. For 'country': 2-letter ISO codes. IMPORTANT: Check website createdAt first - requesting data before creation returns empty results.",
+    "description": "Rank values of metric_type. Each row has a value 'x' and count 'y'. For path, Umami counts distinct sessions per path. Use get_pageviews for total pageviews. Use fullPath to include query strings. Country values are two-letter codes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -88,12 +88,13 @@
         },
         "metric_type": {
           "type": "string",
-          "description": "Type of metric to retrieve. 'url' is accepted as an alias for 'path'. Each returns different data in 'x' field",
-          "enum": ["url", "path", "referrer", "browser", "os", "device", "country", "region", "city", "language", "screen", "event", "hostname", "domain", "query", "channel", "tag", "distinctId", "title", "entry", "exit"]
+          "description": "Dimension to rank. 'url' is an alias for 'path'.",
+          "enum": ["url", "path", "fullPath", "referrer", "browser", "os", "device", "country", "region", "city", "language", "screen", "event", "hostname", "domain", "query", "channel", "tag", "distinctId", "title", "entry", "exit", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm"]
         },
         "limit": {
           "type": "integer",
-          "description": "Maximum results to return. Use higher values (50-100) for complete data. Default may miss important items",
+          "description": "Maximum number of ranked rows to return.",
+          "minimum": 1,
           "default": 10
         }
       },

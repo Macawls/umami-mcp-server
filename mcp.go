@@ -170,43 +170,37 @@ func (s *MCPServer) processPromptsList() (any, *Error) {
 	return map[string]any{"prompts": prompts}, nil
 }
 
+const findWebsite = "First call get_websites with includeTeams set to true to find the target website. "
+
 var promptTemplates = map[string]string{
-	"analytics-report": "First call get_websites to find the target website. " +
+	"analytics-report": findWebsite +
 		"Then generate a comprehensive analytics report " +
 		"covering the last {days} days by calling:\n" +
 		"- get_stats for overall visitor metrics\n" +
-		"- get_pageviews (unit: day) for traffic trends\n" +
-		"- get_metrics for top pages (type: path), referrers (type: referrer), " +
-		"countries (type: country), browsers (type: browser), " +
-		"and devices (type: device)\n\n" +
+		"- get_pageviews with unit \"day\" and include_sessions set to true for daily trends\n" +
+		"- get_metrics with metric_type set to \"path\", \"referrer\", \"country\", \"browser\" " +
+		"and \"device\" in separate calls. Label path counts as distinct sessions per page.\n\n" +
 		"Summarize the findings in a clear, well-structured report.",
 
-	"top-pages": "First call get_websites to find the target website. " +
-		"Then call get_metrics with type \"path\" over the last {days} days, " +
-		"limited to {limit} results, to find the most visited pages. " +
-		"Present the results as a ranked list with page paths and view counts.",
+	"top-pages": findWebsite +
+		"Then call get_metrics with metric_type \"path\" and limit {limit} over the last {days} days. " +
+		"Rank the pages by distinct sessions per path. A session can appear on multiple pages.",
 
-	"visitor-insights": "First call get_websites to find the target website. " +
+	"visitor-insights": findWebsite +
 		"Then break down visitors over the last {days} days " +
-		"by calling get_metrics for each:\n" +
-		"- type \"country\" for geographic distribution\n" +
-		"- type \"device\" for device types\n" +
-		"- type \"browser\" for browser usage\n" +
-		"- type \"os\" for operating systems\n\n" +
-		"Present the breakdown with counts and percentages.",
+		"by calling get_metrics with metric_type set to \"country\", \"device\", \"browser\" " +
+		"and \"os\" in separate calls. Use the visitor total from get_stats for percentages.",
 
-	"realtime-check": "First call get_websites to find the target website. " +
+	"realtime-check": findWebsite +
 		"Then call get_active to check the current number of active visitors. " +
 		"Report the real-time visitor count.",
 
-	"session-insights": "First call get_websites to find the target website. " +
-		"Then summarize recorded sessions over the last {days} days:\n" +
-		"- get_session_stats for the totals (sessions, pageviews, visitors, events)\n" +
-		"- get_sessions (raise page_size) to list sessions with their device, " +
-		"country, and view counts; note the total 'count'\n" +
-		"- for any notably long or active session, get_session_activity with its " +
-		"id to trace the page/event sequence\n\n" +
-		"Summarize engagement and call out standout sessions.",
+	"session-insights": findWebsite +
+		"Then summarize visitor sessions over the last {days} days. " +
+		"Use get_session_stats for totals and get_sessions for devices, countries, views and events. " +
+		"Report count as matching sessions and mention any isCapped warning. " +
+		"For notable sessions, pass the id as session_id to get_session_activity. " +
+		"Read events from oldest to newest and flag possible linked sessions.",
 }
 
 var promptDefaults = map[string]map[string]string{

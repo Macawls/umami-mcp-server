@@ -121,6 +121,9 @@ func (s *MCPServer) execGetMetrics(args json.RawMessage) (any, *Error) {
 		return nil, &Error{Code: -32602, Message: "Invalid website_id"}
 	}
 
+	if params.Limit < 0 {
+		return nil, &Error{Code: -32602, Message: "Invalid limit"}
+	}
 	if params.Limit == 0 {
 		params.Limit = 10
 	}

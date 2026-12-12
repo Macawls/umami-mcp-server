@@ -390,7 +390,7 @@ For clients that use a `command` field (Claude Desktop, Cursor, etc.):
 | `get_websites` | List websites across all pages. Set `includeTeams` to `true` to include shared sites |
 | `get_stats` | Aggregated statistics — pageviews, visitors, bounces, total time |
 | `get_pageviews` | Pageview counts by time unit. Set `include_sessions` to `true` for both time series |
-| `get_metrics` | Breakdown by page, referrer, browser, OS, device, country, etc. |
+| `get_metrics` | Rank values by `metric_type`. The `path` dimension counts distinct sessions per path. Use `get_pageviews` for total views |
 | `get_active` | Current active visitor count in real-time |
 | `get_sessions` | List visitor sessions with matching count, page details and the `isCapped` flag when available. Replay availability is tracked separately |
 | `get_session_stats` | Aggregated session totals — pageviews, visitors, visits, countries, events |
@@ -440,7 +440,7 @@ Umami Cloud (the hosted version at [cloud.umami.is](https://cloud.umami.is)) doe
 
 ### Team Websites
 
-Call `get_websites` with `includeTeams` set to `true` to include websites accessible through team membership. The `umami://websites` resource includes team websites. To restrict discovery to one team, set `UMAMI_TEAM_ID` or use the `X-Umami-Team-Id` header for HTTP.
+Call `get_websites` with `includeTeams` set to `true` to include websites accessible through team membership. The `umami://websites` resource and built-in prompts include teams. To restrict discovery to one team, set `UMAMI_TEAM_ID` or use the `X-Umami-Team-Id` header for HTTP.
 
 You can find your team ID in your Umami dashboard under **Settings > Teams**.
 

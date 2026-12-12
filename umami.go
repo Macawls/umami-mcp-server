@@ -331,6 +331,9 @@ func (c *UmamiClient) GetMetrics(websiteID, startDate, endDate, metricType strin
 	if err := json.Unmarshal(data, &metrics); err != nil {
 		return nil, err
 	}
+	if limit > 0 && len(metrics) > limit {
+		metrics = metrics[:limit]
+	}
 
 	return metrics, nil
 }

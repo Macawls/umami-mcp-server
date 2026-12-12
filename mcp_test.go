@@ -261,6 +261,12 @@ func TestMCPServer_HandlePromptsGet(t *testing.T) {
 		t.Error("Expected message to contain interpolated days value '14'")
 	}
 
+	for _, key := range []string{"includeTeams", "include_sessions", "metric_type"} {
+		if !strings.Contains(text, key) {
+			t.Errorf("analytics report is missing the %s argument", key)
+		}
+	}
+
 	if strings.Contains(text, "{days}") {
 		t.Error("Template variable {days} was not interpolated")
 	}

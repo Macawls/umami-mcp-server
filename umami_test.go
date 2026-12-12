@@ -500,6 +500,20 @@ func TestUmamiClient_GetMetrics_WrappedInData(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetMetrics_ChannelLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("limit") != "1" || r.URL.Query().Get("type") != "channel" {
+			t.Errorf("unexpected query: %s", r.URL)
+		}
+		_, _ = w.Write([]byte(`[{"x":"direct","y":6},{"x":"referral","y":3}]`))
+	}))
+	defer server.Close()
+	metrics, err := NewUmamiClient(server.URL, "", "").GetMetrics("abcd", "1000", "2000", "channel", 1)
+	if err != nil || len(metrics) != 1 || metrics[0].X != "direct" || metrics[0].Y != 6 {
+		t.Fatalf("GetMetrics() = %+v, %v", metrics, err)
+	}
+}
+
 func TestUmamiClient_GetPageViews_ObjectResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websites/test-website-id/pageviews" {
