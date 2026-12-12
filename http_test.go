@@ -157,6 +157,26 @@ func TestHTTP_InitializeHostIsRedactedPlaceholder(t *testing.T) {
 	}
 }
 
+func TestHTTP_LargeRequestID(t *testing.T) {
+	handler := NewHTTPHandler(nil, 1)
+	body := `{"jsonrpc":"2.0","id":9007199254740993,"method":"initialize"}`
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	req.Header.Set("X-Umami-Host", "http://localhost")
+	req.Header.Set("X-Umami-Api-Key", "test-key")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+
+	var resp struct {
+		ID int64 `json:"id"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if resp.ID != 9007199254740993 || w.Header().Get("Mcp-Session-Id") == "" {
+		t.Fatalf("unexpected initialize response: %s", w.Body)
+	}
+}
+
 func TestHTTP_ToolsList(t *testing.T) {
 	umami := setupTestUmamiServer()
 	defer umami.Close()
