@@ -8,7 +8,7 @@
   },
   {
     "name": "top-pages",
-    "description": "Show the most visited pages on a website",
+    "description": "Rank pages by distinct visitor sessions",
     "arguments": [
       { "name": "days", "description": "Number of days to look back (default: 7)", "required": false },
       { "name": "limit", "description": "Number of pages to show (default: 10)", "required": false }
@@ -28,7 +28,7 @@
   },
   {
     "name": "session-insights",
-    "description": "Summarize recorded visitor sessions over a period",
+    "description": "Summarize visitor sessions and their activity over a period",
     "arguments": [
       { "name": "days", "description": "Number of days to analyze (default: 30)", "required": false }
     ]

@@ -1,13 +1,13 @@
 [
   {
     "name": "get_websites",
-    "description": "Get list of all websites configured in Umami. Returns website ID, name, domain, and createdAt timestamp. CRITICAL: Always call this FIRST before any analytics queries to (1) verify the website exists, (2) check when it was created, and (3) ensure you don't request data from before the creation date. Analytics data only exists from createdAt onwards. If UMAMI_TEAM_ID is configured, websites are fetched from that team automatically.",
+    "description": "CRITICAL first step for analytics queries. List websites and their IDs, names, domains and creation dates across all pages. Set includeTeams to true to find shared websites. A configured team ID restricts results to that team. Choose a date range starting on or after the website's createdAt timestamp.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "includeTeams": {
           "type": "boolean",
-          "description": "Set to true to include websites where you are the team owner. Useful when websites are shared across teams and not visible by default.",
+          "description": "Include websites accessible through team membership. A configured team ID takes precedence.",
           "default": false
         }
       }
@@ -15,7 +15,7 @@
   },
   {
     "name": "get_stats",
-    "description": "Get aggregated statistics for a website. Returns flat numeric fields: pageviews, visitors (unique sessions), visits, bounces, and totaltime. May include a 'comparison' object with the same fields representing the previous period of the same length. IMPORTANT: First check website createdAt date. If requesting 'last X days', verify that X days ago is after createdAt - if not, adjust start_date to createdAt. Note: 'visitors' = unique sessions, 'bounces' = single-pageview sessions, 'totaltime' = sum of time between pageviews (excludes bounces).",
+    "description": "Get website totals for the date range. Returns pageviews, visitors (unique sessions), visits, bounces and totaltime (total visit duration in seconds). A comparison object may contain totals for the previous period. Check createdAt with get_websites before choosing the start date.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -37,7 +37,7 @@
   },
   {
     "name": "get_pageviews",
-    "description": "Get pageview and session data grouped by time unit. Returns 'pageviews' array (total views) and 'sessions' array (unique visitors) per time period. Time labels in the 't' field correspond to the unit parameter. Always verify the website was created before your start_date, otherwise you'll get empty or misleading results.",
+    "description": "Get counts grouped by time unit. By default, returns a list of pageview points with time label 't' and count 'y'. Set include_sessions to true for an object with separate 'pageviews' and 'sessions' lists in the same format. If the upstream response only supplies pageviews, 'sessions' is null.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -58,6 +58,11 @@
           "description": "Time unit for grouping data. Determines granularity and number of data points returned",
           "enum": ["minute", "hour", "day", "month", "year"],
           "default": "day"
+        },
+        "include_sessions": {
+          "type": "boolean",
+          "description": "Return both pageviews and sessions grouped by the selected time unit.",
+          "default": false
         }
       },
       "required": ["website_id", "start_date", "end_date"]
@@ -65,7 +70,7 @@
   },
   {
     "name": "get_metrics",
-    "description": "Get metrics for a website. Returns array with 'x' (metric value) and 'y' (count). For 'url'/'path': page paths without query params. For 'referrer': traffic sources (empty string = direct). For 'browser/os/device': user agents. For 'country': 2-letter ISO codes. IMPORTANT: Check website createdAt first - requesting data before creation returns empty results.",
+    "description": "Rank values of metric_type. Each row has a value 'x' and count 'y'. For path, Umami counts distinct sessions per path. Use get_pageviews for total pageviews. Use fullPath to include query strings. Country values are two-letter codes.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -83,12 +88,13 @@
         },
         "metric_type": {
           "type": "string",
-          "description": "Type of metric to retrieve. 'url' is accepted as an alias for 'path'. Each returns different data in 'x' field",
-          "enum": ["url", "path", "referrer", "browser", "os", "device", "country", "region", "city", "language", "screen", "event", "hostname", "domain", "query", "channel", "tag", "distinctId", "title", "entry", "exit"]
+          "description": "Dimension to rank. 'url' is an alias for 'path'.",
+          "enum": ["url", "path", "fullPath", "referrer", "browser", "os", "device", "country", "region", "city", "language", "screen", "event", "hostname", "domain", "query", "channel", "tag", "distinctId", "title", "entry", "exit", "utmSource", "utmMedium", "utmCampaign", "utmContent", "utmTerm"]
         },
         "limit": {
           "type": "integer",
-          "description": "Maximum results to return. Use higher values (50-100) for complete data. Default may miss important items",
+          "description": "Maximum number of ranked rows to return.",
+          "minimum": 1,
           "default": 10
         }
       },
@@ -97,7 +103,7 @@
   },
   {
     "name": "get_active",
-    "description": "Get count of current active visitors on the website in real-time. Returns array with 'x' field containing the visitor count as a string. No date parameters needed as this shows current state only.",
+    "description": "Get the current active visitor count without date parameters. Returns a list with the count as a string in 'x' and as a number in 'y'.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -111,7 +117,7 @@
   },
   {
     "name": "get_sessions",
-    "description": "List individual visitor sessions for a website over a date range, with pagination. Returns an object with 'data' (array of sessions, each with id, browser, os, device, country, region, city, language, screen, visits, views, firstAt, lastAt) plus 'count' (total sessions matching), 'page', and 'pageSize'. Each session id is what session replay (the recorder.js feature) records — use 'count' to see how many sessions/recordings exist, and pass a session 'id' to get_session_activity to inspect what happened in it. Check the website createdAt first; requesting before creation returns an empty list.",
+    "description": "List visitor sessions, newest first. Returns data, count, page and pageSize. When available, isCapped indicates a truncated result and events counts custom events per session. Use a session's id with get_session_activity. The count measures matching sessions and does not indicate whether replay recordings exist.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -129,7 +135,7 @@
         },
         "search": {
           "type": "string",
-          "description": "Optional free-text filter (matches session fields such as country, browser, os, etc.)."
+          "description": "Search distinct ID, city, browser, operating system or device."
         },
         "page": {
           "type": "integer",
@@ -169,7 +175,7 @@
   },
   {
     "name": "get_session_activity",
-    "description": "Get the ordered activity timeline (pageviews + events) for a single session, identified by a session id from get_sessions. Returns an array of entries with createdAt, urlPath, urlQuery, referrerDomain, eventType (1 = pageview, 2 = custom event), eventName, and visitId. This is the closest data-level view of what a session replay shows — the sequence of pages and actions during the visit. Optionally bound it to a time window.",
+    "description": "Get up to 500 activities, newest first. Umami may include linked sessions for the same visitor. Each entry includes createdAt, urlPath, urlQuery, referrerDomain, eventType, eventName and visitId, plus hostname when supplied. Event type 1 is a pageview and 2 is a custom event. Use narrower time windows for long histories.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -183,11 +189,11 @@
         },
         "start_date": {
           "type": "string",
-          "description": "Optional. Start of the activity window (ISO 8601 date or Unix ms). Defaults to the beginning of time, so the whole session is returned. Pass the session's firstAt to scope tightly."
+          "description": "Optional start of the activity window (ISO 8601 or Unix milliseconds). Defaults to the Unix epoch."
         },
         "end_date": {
           "type": "string",
-          "description": "Optional. End of the activity window (ISO 8601 date or Unix ms). Defaults to now. Pass the session's lastAt to scope tightly."
+          "description": "Optional end of the activity window (ISO 8601 or Unix milliseconds). Defaults to now."
         }
       },
       "required": ["website_id", "session_id"]

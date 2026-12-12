@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -121,6 +122,49 @@ func TestMCPServer_ToolsJSONValidity(t *testing.T) {
 	}
 }
 
+func TestMCPServer_PageViewSeries(t *testing.T) {
+	const both = `{"pageviews":[{"x":"2026-01","y":7}],"sessions":[{"x":"2026-01","y":3}]}`
+	for _, tt := range []struct {
+		name, body, option, want string
+	}{
+		{"default list", both, "", `[{"t":"2026-01","y":7}]`},
+		{"both series", both, `,"include_sessions":true`,
+			`{"pageviews":[{"t":"2026-01","y":7}],"sessions":[{"t":"2026-01","y":3}]}`},
+		{"no data", `{"pageviews":[],"sessions":[]}`, `,"include_sessions":true`,
+			`{"pageviews":[],"sessions":[]}`},
+		{"legacy array", `[{"t":"2026-01","y":2}]`, `,"include_sessions":true`,
+			`{"pageviews":[{"t":"2026-01","y":2}],"sessions":null}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("unit") != "month" {
+					t.Errorf("unexpected query: %s", r.URL)
+				}
+				_, _ = fmt.Fprint(w, tt.body)
+			}))
+			defer ts.Close()
+			server := NewMCPServer(NewUmamiClient(ts.URL, "", ""))
+			params := `{"name":"get_pageviews","arguments":{"website_id":"abcd","unit":"month",` +
+				`"start_date":"2026-01-01","end_date":"2026-02-01"` + tt.option + `}}`
+			result, err := server.processToolCall(json.RawMessage(params))
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			content := result.(map[string]any)["content"].([]map[string]string)
+			var got, want any
+			if err := json.Unmarshal([]byte(content[0]["text"]), &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tt.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("pageview output = %v, want %v", got, want)
+			}
+		})
+	}
+}
+
 func TestMCPServer_HandlePromptsList(t *testing.T) {
 	server := &MCPServer{client: &UmamiClient{}}
 
@@ -217,6 +261,12 @@ func TestMCPServer_HandlePromptsGet(t *testing.T) {
 		t.Error("Expected message to contain interpolated days value '14'")
 	}
 
+	for _, key := range []string{"includeTeams", "include_sessions", "metric_type"} {
+		if !strings.Contains(text, key) {
+			t.Errorf("analytics report is missing the %s argument", key)
+		}
+	}
+
 	if strings.Contains(text, "{days}") {
 		t.Error("Template variable {days} was not interpolated")
 	}
@@ -280,6 +330,14 @@ func TestMCPServer_HandleResourcesList(t *testing.T) {
 	}
 }
 
+func TestMCPServer_InvalidIncludeTeams(t *testing.T) {
+	server := NewMCPServer(NewUmamiClient("", "", ""))
+	_, err := server.execGetWebsites(json.RawMessage(`{"includeTeams":"true"}`))
+	if err == nil || err.Code != -32602 {
+		t.Fatalf("expected invalid arguments, got %+v", err)
+	}
+}
+
 func TestMCPServer_HandleResourcesRead(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -287,6 +345,9 @@ func TestMCPServer_HandleResourcesRead(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintln(w, `{"token":"test-token"}`)
 		case "/api/websites":
+			if r.URL.Query().Get("includeTeams") != "true" {
+				t.Error("resource should include team websites")
+			}
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintln(w, `{"data":[{"id":"site1","name":"Test Site",`+
 				`"domain":"example.com","createdAt":"2024-01-01T00:00:00Z"}],`+

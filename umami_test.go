@@ -230,6 +230,69 @@ func TestUmamiClient_GetWebsites_TeamID(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetWebsites_AllPages(t *testing.T) {
+	for _, tt := range []struct {
+		team, path, includeTeams string
+	}{
+		{"", "/api/websites", "true"},
+		{"team-1", "/api/teams/team-1/websites", ""},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if r.URL.Path != tt.path || q.Get("includeTeams") != tt.includeTeams {
+					t.Errorf("unexpected team query: %s", r.URL)
+				}
+				switch q.Get("page") {
+				case "", "1":
+					_, _ = w.Write([]byte(`{"data":[{"id":"a"},{"id":"b"}],"count":3,"page":1,"pageSize":2}`))
+				case "2":
+					_, _ = w.Write([]byte(`{"data":[{"id":"c"}],"count":3,"page":2,"pageSize":2}`))
+				default:
+					t.Errorf("unexpected page: %s", r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			client := NewUmamiClient(server.URL, "", "")
+			client.teamID = tt.team
+			sites, err := client.GetWebsites(true)
+			if err != nil || len(sites) != 3 || sites[0].ID != "a" || sites[2].ID != "c" {
+				t.Fatalf("GetWebsites() = %+v, %v", sites, err)
+			}
+		})
+	}
+}
+
+func TestUmamiClient_GetWebsites_IncompletePage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`{"data":[],"count":2}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"a"}],"count":2}`))
+	}))
+	defer server.Close()
+	if _, err := NewUmamiClient(server.URL, "", "").GetWebsites(false); err == nil {
+		t.Error("expected an error for an empty page before all websites were returned")
+	}
+}
+
+func TestUmamiClient_GetWebsites_RepeatedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "3" {
+			t.Error("pagination continued past a repeated page")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"a"}],"count":4,"pageSize":1}`))
+	}))
+	defer server.Close()
+	if _, err := NewUmamiClient(server.URL, "", "").GetWebsites(false); err == nil {
+		t.Error("expected an error when Umami ignores the requested page")
+	}
+}
+
 func TestUmamiClient_GetStats(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websites/test-website-id/stats" {
@@ -437,6 +500,20 @@ func TestUmamiClient_GetMetrics_WrappedInData(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetMetrics_ChannelLimit(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("limit") != "1" || r.URL.Query().Get("type") != "channel" {
+			t.Errorf("unexpected query: %s", r.URL)
+		}
+		_, _ = w.Write([]byte(`[{"x":"direct","y":6},{"x":"referral","y":3}]`))
+	}))
+	defer server.Close()
+	metrics, err := NewUmamiClient(server.URL, "", "").GetMetrics("abcd", "1000", "2000", "channel", 1)
+	if err != nil || len(metrics) != 1 || metrics[0].X != "direct" || metrics[0].Y != 6 {
+		t.Fatalf("GetMetrics() = %+v, %v", metrics, err)
+	}
+}
+
 func TestUmamiClient_GetPageViews_ObjectResponse(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websites/test-website-id/pageviews" {
@@ -480,6 +557,34 @@ func TestUmamiClient_GetPageViews_ObjectResponse(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetPageViews_XTimestamp(t *testing.T) {
+	const points = `[{"x":"2025-01-02 00:00:00","y":150}]`
+	for _, tt := range []struct {
+		name string
+		body string
+	}{
+		{"object", `{"pageviews":` + points + `,"sessions":[]}`},
+		{"array", points},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+
+			client := NewUmamiClient(server.URL, "", "")
+			got, err := client.GetPageViews("test-website-id", "1234567890", "1234567899", "day")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := PageView{T: "2025-01-02 00:00:00", Y: 150}
+			if len(got) != 1 || got[0] != want {
+				t.Errorf("GetPageViews() = %+v, want [%+v]", got, want)
+			}
+		})
+	}
+}
+
 func TestUmamiClient_GetActive_SingleValue(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websites/test-website-id/active" {
@@ -508,6 +613,35 @@ func TestUmamiClient_GetActive_SingleValue(t *testing.T) {
 
 	if active[0].X != "10" || active[0].Y != 10 {
 		t.Errorf("Expected 10 active users, got %s with %d", active[0].X, active[0].Y)
+	}
+}
+
+func TestUmamiClient_GetActive_Visitors(t *testing.T) {
+	for _, tt := range []struct {
+		body string
+		want Metric
+	}{
+		{`{"visitors":7}`, Metric{X: "7", Y: 7}},
+		{`{"visitors":0}`, Metric{X: "0", Y: 0}},
+		{`[{"x":3,"y":1}]`, Metric{X: "3", Y: 1}},
+		{`{"unrelated":12}`, Metric{}},
+	} {
+		t.Run(tt.body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			got, err := NewUmamiClient(server.URL, "", "").GetActive("abcd")
+			if tt.want.X == "" {
+				if err == nil {
+					t.Fatalf("missing visitor count reported as %+v", got)
+				}
+				return
+			}
+			if err != nil || len(got) != 1 || got[0] != tt.want {
+				t.Fatalf("GetActive() = %+v, %v, want [%+v]", got, err, tt.want)
+			}
+		})
 	}
 }
 
@@ -579,9 +713,10 @@ func TestUmamiClient_GetSessions(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
-				{"id": "sess-1", "browser": "chrome", "country": "SE", "views": 7},
+				{"id": "sess-1", "browser": "chrome", "country": "SE", "views": 7, "events": 0},
 			},
 			"count":    407,
+			"isCapped": true,
 			"page":     1,
 			"pageSize": 50,
 		})
@@ -598,7 +733,10 @@ func TestUmamiClient_GetSessions(t *testing.T) {
 		t.Errorf("Expected count 407, got %d", result.Count)
 	}
 	if len(result.Data) != 1 || result.Data[0].ID != "sess-1" || result.Data[0].Views != 7 {
-		t.Errorf("Unexpected session data: %+v", result.Data)
+		t.Fatalf("Unexpected session data: %+v", result.Data)
+	}
+	if result.IsCapped == nil || !*result.IsCapped || result.Data[0].Events == nil || *result.Data[0].Events != 0 {
+		t.Error("missing the cap indicator or zero event count")
 	}
 }
 
@@ -639,7 +777,7 @@ func TestUmamiClient_GetSessionActivity(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode([]map[string]any{
-			{"urlPath": "/predict", "eventType": 1, "eventName": ""},
+			{"urlPath": "/predict", "hostname": "example.org", "eventType": 1, "eventName": ""},
 			{"urlPath": "/pay", "eventType": 2, "eventName": "pay-click"},
 		})
 	}))
@@ -651,7 +789,8 @@ func TestUmamiClient_GetSessionActivity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSessionActivity failed: %v", err)
 	}
-	if len(activity) != 2 || activity[0].URLPath != "/predict" || activity[1].EventName != "pay-click" {
+	if len(activity) != 2 || activity[0].URLPath != "/predict" ||
+		activity[0].Hostname != "example.org" || activity[1].EventName != "pay-click" {
 		t.Errorf("Unexpected activity: %+v", activity)
 	}
 }
