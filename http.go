@@ -8,6 +8,7 @@ import (
 	"io"
 	"log"
 	"net/http"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -36,30 +37,36 @@ func NewHTTPHandler(allowedOrigins []string, maxSessions int) *HTTPHandler {
 	}
 }
 
-func (h *HTTPHandler) setCORS(w http.ResponseWriter, r *http.Request) {
+func (h *HTTPHandler) setCORS(w http.ResponseWriter, r *http.Request) bool {
 	if len(h.allowedOrigins) == 0 {
 		w.Header().Set("Access-Control-Allow-Origin", "*")
 	} else {
-		origin := r.Header.Get("Origin")
-		for _, allowed := range h.allowedOrigins {
-			if allowed == origin {
-				w.Header().Set("Access-Control-Allow-Origin", origin)
-				w.Header().Set("Vary", "Origin")
-				break
-			}
+		w.Header().Add("Vary", "Origin")
+		origins := r.Header.Values("Origin")
+		if len(origins) == 0 {
+			return true
 		}
+		if len(origins) != 1 || !slices.Contains(h.allowedOrigins, origins[0]) {
+			return false
+		}
+		w.Header().Set("Access-Control-Allow-Origin", origins[0])
 	}
 	w.Header().Set("Access-Control-Allow-Headers",
-		"Content-Type, Authorization, Mcp-Session-Id, "+
+		"Content-Type, Authorization, Mcp-Session-Id, MCP-Protocol-Version, "+
 			"X-Umami-Host, X-Umami-Username, X-Umami-Password, X-Umami-Api-Key, X-Umami-Team-Id")
 	w.Header().Set("Access-Control-Expose-Headers", "Mcp-Session-Id")
+	return true
 }
 
 func (h *HTTPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.setCORS(w, r)
+	if !h.setCORS(w, r) {
+		http.Error(w, "Origin not allowed", http.StatusForbidden)
+		return
+	}
 
 	switch r.Method {
 	case http.MethodOptions:
+		w.Header().Set("Access-Control-Allow-Methods", "POST, DELETE, OPTIONS")
 		w.WriteHeader(http.StatusNoContent)
 	case http.MethodPost:
 		h.handlePost(w, r)

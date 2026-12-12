@@ -245,6 +245,9 @@ func TestHTTP_DeleteSession(t *testing.T) {
 func TestHTTP_OptionsPreflight(t *testing.T) {
 	handler := NewHTTPHandler(nil, 0)
 	req := httptest.NewRequest(http.MethodOptions, "/mcp", http.NoBody)
+	req.Header.Set("Origin", "https://example.com")
+	req.Header.Set("Access-Control-Request-Method", "DELETE")
+	req.Header.Set("Access-Control-Request-Headers", "mcp-session-id, mcp-protocol-version")
 	w := httptest.NewRecorder()
 	handler.ServeHTTP(w, req)
 
@@ -254,8 +257,17 @@ func TestHTTP_OptionsPreflight(t *testing.T) {
 	if w.Header().Get("Access-Control-Allow-Origin") == "" {
 		t.Error("Missing Access-Control-Allow-Origin header")
 	}
-	if w.Header().Get("Access-Control-Expose-Headers") == "" {
-		t.Error("Missing Access-Control-Expose-Headers header")
+	if w.Header().Get("Access-Control-Expose-Headers") != "Mcp-Session-Id" {
+		t.Error("session ID must be exposed to the client")
+	}
+	if methods := w.Header().Get("Access-Control-Allow-Methods"); !strings.Contains(methods, "DELETE") {
+		t.Errorf("DELETE not allowed by preflight: %q", methods)
+	}
+	headers := strings.ToLower(w.Header().Get("Access-Control-Allow-Headers"))
+	for _, name := range []string{"mcp-session-id", "mcp-protocol-version"} {
+		if !strings.Contains(headers, name) {
+			t.Errorf("preflight missing %s in %q", name, headers)
+		}
 	}
 }
 
@@ -343,6 +355,9 @@ func TestHTTP_CORSAllowedOrigins(t *testing.T) {
 	w2 := httptest.NewRecorder()
 	handler.ServeHTTP(w2, req2)
 
+	if w2.Code != http.StatusForbidden {
+		t.Errorf("disallowed origin returned %d, want 403", w2.Code)
+	}
 	if got := w2.Header().Get("Access-Control-Allow-Origin"); got != "" {
 		t.Errorf("Expected no Access-Control-Allow-Origin for disallowed origin, got %q", got)
 	}
