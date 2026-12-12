@@ -480,6 +480,34 @@ func TestUmamiClient_GetPageViews_ObjectResponse(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetPageViews_XTimestamp(t *testing.T) {
+	const points = `[{"x":"2025-01-02 00:00:00","y":150}]`
+	for _, tt := range []struct {
+		name string
+		body string
+	}{
+		{"object", `{"pageviews":` + points + `,"sessions":[]}`},
+		{"array", points},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+
+			client := NewUmamiClient(server.URL, "", "")
+			got, err := client.GetPageViews("test-website-id", "1234567890", "1234567899", "day")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := PageView{T: "2025-01-02 00:00:00", Y: 150}
+			if len(got) != 1 || got[0] != want {
+				t.Errorf("GetPageViews() = %+v, want [%+v]", got, want)
+			}
+		})
+	}
+}
+
 func TestUmamiClient_GetActive_SingleValue(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websites/test-website-id/active" {

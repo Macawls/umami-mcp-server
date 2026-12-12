@@ -236,6 +236,22 @@ type PageView struct {
 	Y int    `json:"y"`
 }
 
+func (p *PageView) UnmarshalJSON(data []byte) error {
+	var point struct {
+		T string `json:"t"`
+		X string `json:"x"`
+		Y int    `json:"y"`
+	}
+	if err := json.Unmarshal(data, &point); err != nil {
+		return err
+	}
+	if point.T == "" {
+		point.T = point.X
+	}
+	*p = PageView{T: point.T, Y: point.Y}
+	return nil
+}
+
 func (c *UmamiClient) GetPageViews(websiteID, startDate, endDate, unit string) ([]PageView, error) {
 	params := map[string]string{
 		"startAt": startDate,
