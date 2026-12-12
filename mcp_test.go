@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"reflect"
 	"strings"
 	"testing"
 )
@@ -118,6 +119,49 @@ func TestMCPServer_ToolsJSONValidity(t *testing.T) {
 		if !hasName || !hasDesc || !hasSchema {
 			t.Errorf("Tool %d missing required fields", i)
 		}
+	}
+}
+
+func TestMCPServer_PageViewSeries(t *testing.T) {
+	const both = `{"pageviews":[{"x":"2026-01","y":7}],"sessions":[{"x":"2026-01","y":3}]}`
+	for _, tt := range []struct {
+		name, body, option, want string
+	}{
+		{"default list", both, "", `[{"t":"2026-01","y":7}]`},
+		{"both series", both, `,"include_sessions":true`,
+			`{"pageviews":[{"t":"2026-01","y":7}],"sessions":[{"t":"2026-01","y":3}]}`},
+		{"no data", `{"pageviews":[],"sessions":[]}`, `,"include_sessions":true`,
+			`{"pageviews":[],"sessions":[]}`},
+		{"legacy array", `[{"t":"2026-01","y":2}]`, `,"include_sessions":true`,
+			`{"pageviews":[{"t":"2026-01","y":2}],"sessions":null}`},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Query().Get("unit") != "month" {
+					t.Errorf("unexpected query: %s", r.URL)
+				}
+				_, _ = fmt.Fprint(w, tt.body)
+			}))
+			defer ts.Close()
+			server := NewMCPServer(NewUmamiClient(ts.URL, "", ""))
+			params := `{"name":"get_pageviews","arguments":{"website_id":"abcd","unit":"month",` +
+				`"start_date":"2026-01-01","end_date":"2026-02-01"` + tt.option + `}}`
+			result, err := server.processToolCall(json.RawMessage(params))
+			if err != nil {
+				t.Fatal(err.Message)
+			}
+			content := result.(map[string]any)["content"].([]map[string]string)
+			var got, want any
+			if err := json.Unmarshal([]byte(content[0]["text"]), &got); err != nil {
+				t.Fatal(err)
+			}
+			if err := json.Unmarshal([]byte(tt.want), &want); err != nil {
+				t.Fatal(err)
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("pageview output = %v, want %v", got, want)
+			}
+		})
 	}
 }
 

@@ -37,7 +37,7 @@
   },
   {
     "name": "get_pageviews",
-    "description": "Get pageview and session data grouped by time unit. Returns 'pageviews' array (total views) and 'sessions' array (unique visitors) per time period. Time labels in the 't' field correspond to the unit parameter. Always verify the website was created before your start_date, otherwise you'll get empty or misleading results.",
+    "description": "Get counts grouped by time unit. By default, returns a list of pageview points with time label 't' and count 'y'. Set include_sessions to true for an object with separate 'pageviews' and 'sessions' lists in the same format. If the upstream response only supplies pageviews, 'sessions' is null.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -58,6 +58,11 @@
           "description": "Time unit for grouping data. Determines granularity and number of data points returned",
           "enum": ["minute", "hour", "day", "month", "year"],
           "default": "day"
+        },
+        "include_sessions": {
+          "type": "boolean",
+          "description": "Return both pageviews and sessions grouped by the selected time unit.",
+          "default": false
         }
       },
       "required": ["website_id", "start_date", "end_date"]
@@ -97,7 +102,7 @@
   },
   {
     "name": "get_active",
-    "description": "Get count of current active visitors on the website in real-time. Returns array with 'x' field containing the visitor count as a string. No date parameters needed as this shows current state only.",
+    "description": "Get the current active visitor count without date parameters. Returns a list with the count as a string in 'x' and as a number in 'y'.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -111,7 +116,7 @@
   },
   {
     "name": "get_sessions",
-    "description": "List individual visitor sessions for a website over a date range, with pagination. Returns an object with 'data' (array of sessions, each with id, browser, os, device, country, region, city, language, screen, visits, views, firstAt, lastAt) plus 'count' (total sessions matching), 'page', and 'pageSize'. Each session id is what session replay (the recorder.js feature) records — use 'count' to see how many sessions/recordings exist, and pass a session 'id' to get_session_activity to inspect what happened in it. Check the website createdAt first; requesting before creation returns an empty list.",
+    "description": "List visitor sessions, newest first. Returns data, count, page and pageSize. When available, isCapped indicates a truncated result and events counts custom events per session. Use a session's id with get_session_activity. The count measures matching sessions and does not indicate whether replay recordings exist.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -129,7 +134,7 @@
         },
         "search": {
           "type": "string",
-          "description": "Optional free-text filter (matches session fields such as country, browser, os, etc.)."
+          "description": "Search distinct ID, city, browser, operating system or device."
         },
         "page": {
           "type": "integer",
@@ -169,7 +174,7 @@
   },
   {
     "name": "get_session_activity",
-    "description": "Get the ordered activity timeline (pageviews + events) for a single session, identified by a session id from get_sessions. Returns an array of entries with createdAt, urlPath, urlQuery, referrerDomain, eventType (1 = pageview, 2 = custom event), eventName, and visitId. This is the closest data-level view of what a session replay shows — the sequence of pages and actions during the visit. Optionally bound it to a time window.",
+    "description": "Get up to 500 activities, newest first. Umami may include linked sessions for the same visitor. Each entry includes createdAt, urlPath, urlQuery, referrerDomain, eventType, eventName and visitId, plus hostname when supplied. Event type 1 is a pageview and 2 is a custom event. Use narrower time windows for long histories.",
     "inputSchema": {
       "type": "object",
       "properties": {
@@ -183,11 +188,11 @@
         },
         "start_date": {
           "type": "string",
-          "description": "Optional. Start of the activity window (ISO 8601 date or Unix ms). Defaults to the beginning of time, so the whole session is returned. Pass the session's firstAt to scope tightly."
+          "description": "Optional start of the activity window (ISO 8601 or Unix milliseconds). Defaults to the Unix epoch."
         },
         "end_date": {
           "type": "string",
-          "description": "Optional. End of the activity window (ISO 8601 date or Unix ms). Defaults to now. Pass the session's lastAt to scope tightly."
+          "description": "Optional end of the activity window (ISO 8601 or Unix milliseconds). Defaults to now."
         }
       },
       "required": ["website_id", "session_id"]

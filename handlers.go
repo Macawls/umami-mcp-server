@@ -70,10 +70,11 @@ func (s *MCPServer) execGetStats(args json.RawMessage) (any, *Error) {
 
 func (s *MCPServer) execGetPageViews(args json.RawMessage) (any, *Error) {
 	var params struct {
-		WebsiteID string `json:"website_id"`
-		StartDate string `json:"start_date"`
-		EndDate   string `json:"end_date"`
-		Unit      string `json:"unit"`
+		WebsiteID       string `json:"website_id"`
+		StartDate       string `json:"start_date"`
+		EndDate         string `json:"end_date"`
+		Unit            string `json:"unit"`
+		IncludeSessions bool   `json:"include_sessions"`
 	}
 
 	if err := json.Unmarshal(args, &params); err != nil {
@@ -91,18 +92,14 @@ func (s *MCPServer) execGetPageViews(args json.RawMessage) (any, *Error) {
 	params.StartDate = normalizeDate(params.StartDate)
 	params.EndDate = normalizeDate(params.EndDate)
 
-	pageviews, err := s.client.GetPageViews(params.WebsiteID, params.StartDate, params.EndDate, params.Unit)
+	series, err := s.client.GetPageViewSeries(params.WebsiteID, params.StartDate, params.EndDate, params.Unit)
 	if err != nil {
 		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get page views: %v", err)}
 	}
-
-	data, _ := json.MarshalIndent(pageviews, "", "  ")
-	content := []map[string]string{{
-		"type": "text",
-		"text": string(data),
-	}}
-
-	return map[string]any{"content": content}, nil
+	if params.IncludeSessions {
+		return textContent(series), nil
+	}
+	return textContent(series.PageViews), nil
 }
 
 func (s *MCPServer) execGetMetrics(args json.RawMessage) (any, *Error) {

@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -252,7 +254,20 @@ func (p *PageView) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
+type PageViewSeries struct {
+	PageViews []PageView `json:"pageviews"`
+	Sessions  []PageView `json:"sessions"`
+}
+
 func (c *UmamiClient) GetPageViews(websiteID, startDate, endDate, unit string) ([]PageView, error) {
+	series, err := c.GetPageViewSeries(websiteID, startDate, endDate, unit)
+	if err != nil {
+		return nil, err
+	}
+	return series.PageViews, nil
+}
+
+func (c *UmamiClient) GetPageViewSeries(websiteID, startDate, endDate, unit string) (*PageViewSeries, error) {
 	params := map[string]string{
 		"startAt": startDate,
 		"endAt":   endDate,
@@ -264,19 +279,16 @@ func (c *UmamiClient) GetPageViews(websiteID, startDate, endDate, unit string) (
 		return nil, err
 	}
 
-	var response struct {
-		PageViews []PageView `json:"pageviews"`
-		Sessions  []PageView `json:"sessions"`
+	var series PageViewSeries
+	if bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		err = json.Unmarshal(data, &series.PageViews)
+	} else {
+		err = json.Unmarshal(data, &series)
 	}
-	if err := json.Unmarshal(data, &response); err != nil {
-		var pageviews []PageView
-		if err2 := json.Unmarshal(data, &pageviews); err2 != nil {
-			return nil, err
-		}
-		return pageviews, nil
+	if err != nil {
+		return nil, err
 	}
-
-	return response.PageViews, nil
+	return &series, nil
 }
 
 type Metric struct {
@@ -316,23 +328,34 @@ func (c *UmamiClient) GetActive(websiteID string) ([]Metric, error) {
 		return nil, err
 	}
 
+	if !bytes.HasPrefix(bytes.TrimSpace(data), []byte("[")) {
+		var count struct {
+			Visitors *int `json:"visitors"`
+			X        *int `json:"x"`
+		}
+		if err := json.Unmarshal(data, &count); err != nil {
+			return nil, err
+		}
+		if count.Visitors == nil {
+			count.Visitors = count.X
+		}
+		if count.Visitors == nil {
+			return nil, errors.New("missing active visitor count")
+		}
+		return []Metric{{X: strconv.Itoa(*count.Visitors), Y: *count.Visitors}}, nil
+	}
+
 	var response []struct {
 		X int `json:"x"`
 		Y int `json:"y"`
 	}
 	if err := json.Unmarshal(data, &response); err != nil {
-		var singleResponse struct {
-			X int `json:"x"`
-		}
-		if err2 := json.Unmarshal(data, &singleResponse); err2 != nil {
-			return nil, err
-		}
-		return []Metric{{X: fmt.Sprintf("%d", singleResponse.X), Y: singleResponse.X}}, nil
+		return nil, err
 	}
 
 	metrics := make([]Metric, len(response))
 	for i, r := range response {
-		metrics[i] = Metric{X: fmt.Sprintf("%d", r.X), Y: r.Y}
+		metrics[i] = Metric{X: strconv.Itoa(r.X), Y: r.Y}
 	}
 	return metrics, nil
 }
@@ -353,6 +376,7 @@ type Session struct {
 	LastAt    time.Time `json:"lastAt"`
 	Visits    int       `json:"visits"`
 	Views     int       `json:"views"`
+	Events    *int      `json:"events,omitempty"`
 	CreatedAt time.Time `json:"createdAt"`
 }
 
@@ -361,6 +385,7 @@ type SessionList struct {
 	Count    int       `json:"count"`
 	Page     int       `json:"page"`
 	PageSize int       `json:"pageSize"`
+	IsCapped *bool     `json:"isCapped,omitempty"`
 }
 
 func (c *UmamiClient) GetSessions(
@@ -437,6 +462,7 @@ func (c *UmamiClient) GetSessionStats(websiteID, startDate, endDate string) (*Se
 
 type SessionActivity struct {
 	CreatedAt      time.Time `json:"createdAt"`
+	Hostname       string    `json:"hostname,omitempty"`
 	URLPath        string    `json:"urlPath"`
 	URLQuery       string    `json:"urlQuery"`
 	ReferrerDomain string    `json:"referrerDomain"`

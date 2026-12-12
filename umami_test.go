@@ -539,6 +539,35 @@ func TestUmamiClient_GetActive_SingleValue(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetActive_Visitors(t *testing.T) {
+	for _, tt := range []struct {
+		body string
+		want Metric
+	}{
+		{`{"visitors":7}`, Metric{X: "7", Y: 7}},
+		{`{"visitors":0}`, Metric{X: "0", Y: 0}},
+		{`[{"x":3,"y":1}]`, Metric{X: "3", Y: 1}},
+		{`{"unrelated":12}`, Metric{}},
+	} {
+		t.Run(tt.body, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				_, _ = w.Write([]byte(tt.body))
+			}))
+			defer server.Close()
+			got, err := NewUmamiClient(server.URL, "", "").GetActive("abcd")
+			if tt.want.X == "" {
+				if err == nil {
+					t.Fatalf("missing visitor count reported as %+v", got)
+				}
+				return
+			}
+			if err != nil || len(got) != 1 || got[0] != tt.want {
+				t.Fatalf("GetActive() = %+v, %v, want [%+v]", got, err, tt.want)
+			}
+		})
+	}
+}
+
 func TestUmamiClient_ErrorHandling(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -607,9 +636,10 @@ func TestUmamiClient_GetSessions(t *testing.T) {
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(map[string]any{
 			"data": []map[string]any{
-				{"id": "sess-1", "browser": "chrome", "country": "SE", "views": 7},
+				{"id": "sess-1", "browser": "chrome", "country": "SE", "views": 7, "events": 0},
 			},
 			"count":    407,
+			"isCapped": true,
 			"page":     1,
 			"pageSize": 50,
 		})
@@ -626,7 +656,10 @@ func TestUmamiClient_GetSessions(t *testing.T) {
 		t.Errorf("Expected count 407, got %d", result.Count)
 	}
 	if len(result.Data) != 1 || result.Data[0].ID != "sess-1" || result.Data[0].Views != 7 {
-		t.Errorf("Unexpected session data: %+v", result.Data)
+		t.Fatalf("Unexpected session data: %+v", result.Data)
+	}
+	if result.IsCapped == nil || !*result.IsCapped || result.Data[0].Events == nil || *result.Data[0].Events != 0 {
+		t.Error("missing the cap indicator or zero event count")
 	}
 }
 
@@ -667,7 +700,7 @@ func TestUmamiClient_GetSessionActivity(t *testing.T) {
 
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode([]map[string]any{
-			{"urlPath": "/predict", "eventType": 1, "eventName": ""},
+			{"urlPath": "/predict", "hostname": "example.org", "eventType": 1, "eventName": ""},
 			{"urlPath": "/pay", "eventType": 2, "eventName": "pay-click"},
 		})
 	}))
@@ -679,7 +712,8 @@ func TestUmamiClient_GetSessionActivity(t *testing.T) {
 	if err != nil {
 		t.Fatalf("GetSessionActivity failed: %v", err)
 	}
-	if len(activity) != 2 || activity[0].URLPath != "/predict" || activity[1].EventName != "pay-click" {
+	if len(activity) != 2 || activity[0].URLPath != "/predict" ||
+		activity[0].Hostname != "example.org" || activity[1].EventName != "pay-click" {
 		t.Errorf("Unexpected activity: %+v", activity)
 	}
 }

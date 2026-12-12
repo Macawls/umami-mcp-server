@@ -48,11 +48,11 @@ Connect your Umami Analytics to any MCP client - Claude Desktop, VS Code, Cursor
 - "What devices and browsers are my users using?"
 - "Show me the user journey - what pages do visitors typically view in sequence?"
 
-### Sessions & Replay
+### Visitor Sessions
 
-- "How many sessions were recorded last month? List the most active ones"
-- "Walk me through what session <id> did — the pages and events in order"
-- "Which recorded sessions came from mobile in Sweden?"
+- "How many visitor sessions were there last month? List the most active ones"
+- "Walk me through the pages and events associated with session <id> in chronological order"
+- "Which sessions came from mobile devices in Sweden?"
 
 ### Real-time Monitoring
 
@@ -389,12 +389,14 @@ For clients that use a `command` field (Claude Desktop, Cursor, etc.):
 |---|---|
 | `get_websites` | List all websites (call this first to get website IDs) |
 | `get_stats` | Aggregated statistics — pageviews, visitors, bounces, total time |
-| `get_pageviews` | Pageview and session counts grouped by time unit |
+| `get_pageviews` | Pageview counts by time unit. Set `include_sessions` to `true` for both time series |
 | `get_metrics` | Breakdown by page, referrer, browser, OS, device, country, etc. |
 | `get_active` | Current active visitor count in real-time |
-| `get_sessions` | List individual visitor sessions, with total count — the sessions session replay records |
+| `get_sessions` | List visitor sessions with matching count, page details and the `isCapped` flag when available. Replay availability is tracked separately |
 | `get_session_stats` | Aggregated session totals — pageviews, visitors, visits, countries, events |
-| `get_session_activity` | Ordered pageview/event timeline for a single session |
+| `get_session_activity` | Up to 500 activities, newest first. Umami can include sessions linked to the same visitor |
+
+By default, `get_pageviews` returns a list of points with a time label (`t`) and count (`y`). With `include_sessions` enabled, it returns an object containing separate `pageviews` and `sessions` lists. If an older Umami response omits session data, `sessions` is `null`.
 
 ## Configuration
 
