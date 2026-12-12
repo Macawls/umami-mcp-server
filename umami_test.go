@@ -230,6 +230,69 @@ func TestUmamiClient_GetWebsites_TeamID(t *testing.T) {
 	}
 }
 
+func TestUmamiClient_GetWebsites_AllPages(t *testing.T) {
+	for _, tt := range []struct {
+		team, path, includeTeams string
+	}{
+		{"", "/api/websites", "true"},
+		{"team-1", "/api/teams/team-1/websites", ""},
+	} {
+		t.Run(tt.path, func(t *testing.T) {
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				q := r.URL.Query()
+				if r.URL.Path != tt.path || q.Get("includeTeams") != tt.includeTeams {
+					t.Errorf("unexpected team query: %s", r.URL)
+				}
+				switch q.Get("page") {
+				case "", "1":
+					_, _ = w.Write([]byte(`{"data":[{"id":"a"},{"id":"b"}],"count":3,"page":1,"pageSize":2}`))
+				case "2":
+					_, _ = w.Write([]byte(`{"data":[{"id":"c"}],"count":3,"page":2,"pageSize":2}`))
+				default:
+					t.Errorf("unexpected page: %s", r.URL)
+					w.WriteHeader(http.StatusBadRequest)
+				}
+			}))
+			defer server.Close()
+			client := NewUmamiClient(server.URL, "", "")
+			client.teamID = tt.team
+			sites, err := client.GetWebsites(true)
+			if err != nil || len(sites) != 3 || sites[0].ID != "a" || sites[2].ID != "c" {
+				t.Fatalf("GetWebsites() = %+v, %v", sites, err)
+			}
+		})
+	}
+}
+
+func TestUmamiClient_GetWebsites_IncompletePage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "2" {
+			_, _ = w.Write([]byte(`{"data":[],"count":2}`))
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"a"}],"count":2}`))
+	}))
+	defer server.Close()
+	if _, err := NewUmamiClient(server.URL, "", "").GetWebsites(false); err == nil {
+		t.Error("expected an error for an empty page before all websites were returned")
+	}
+}
+
+func TestUmamiClient_GetWebsites_RepeatedPage(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Get("page") == "3" {
+			t.Error("pagination continued past a repeated page")
+			w.WriteHeader(http.StatusBadRequest)
+			return
+		}
+		_, _ = w.Write([]byte(`{"data":[{"id":"a"}],"count":4,"pageSize":1}`))
+	}))
+	defer server.Close()
+	if _, err := NewUmamiClient(server.URL, "", "").GetWebsites(false); err == nil {
+		t.Error("expected an error when Umami ignores the requested page")
+	}
+}
+
 func TestUmamiClient_GetStats(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path != "/api/websites/test-website-id/stats" {

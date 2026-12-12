@@ -11,7 +11,9 @@ func (s *MCPServer) execGetWebsites(args json.RawMessage) (any, *Error) {
 	}
 
 	if len(args) > 0 {
-		_ = json.Unmarshal(args, &params)
+		if err := json.Unmarshal(args, &params); err != nil {
+			return nil, &Error{Code: -32602, Message: "Invalid arguments"}
+		}
 	}
 
 	websites, err := s.client.GetWebsites(params.IncludeTeams)

@@ -387,7 +387,7 @@ For clients that use a `command` field (Claude Desktop, Cursor, etc.):
 
 | Tool | Description |
 |---|---|
-| `get_websites` | List all websites (call this first to get website IDs) |
+| `get_websites` | List websites across all pages. Set `includeTeams` to `true` to include shared sites |
 | `get_stats` | Aggregated statistics — pageviews, visitors, bounces, total time |
 | `get_pageviews` | Pageview counts by time unit. Set `include_sessions` to `true` for both time series |
 | `get_metrics` | Breakdown by page, referrer, browser, OS, device, country, etc. |
@@ -440,7 +440,7 @@ Umami Cloud (the hosted version at [cloud.umami.is](https://cloud.umami.is)) doe
 
 ### Team Websites
 
-If your Umami instance uses teams and your websites are assigned to a team rather than individual users, `get_websites` may return an empty list. Set `UMAMI_TEAM_ID` to fetch websites from your team instead. For HTTP transport, use the `X-Umami-Team-Id` header.
+Call `get_websites` with `includeTeams` set to `true` to include websites accessible through team membership. The `umami://websites` resource includes team websites. To restrict discovery to one team, set `UMAMI_TEAM_ID` or use the `X-Umami-Team-Id` header for HTTP.
 
 You can find your team ID in your Umami dashboard under **Settings > Teams**.
 

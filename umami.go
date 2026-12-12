@@ -170,31 +170,44 @@ type Website struct {
 }
 
 func (c *UmamiClient) GetWebsites(includeTeams bool) ([]Website, error) {
-	var endpoint string
-	var params map[string]string
-
+	endpoint := c.websitesPath()
+	params := make(map[string]string)
 	if c.teamID != "" {
 		endpoint = fmt.Sprintf("%s/teams/%s/websites", c.basePath(), c.teamID)
-	} else {
-		endpoint = c.websitesPath()
-		if includeTeams {
-			params = map[string]string{"includeTeams": "true"}
+	} else if includeTeams {
+		params["includeTeams"] = strconv.FormatBool(includeTeams)
+	}
+
+	sites := []Website{}
+	seen := make(map[string]bool)
+	for page := 1; ; page++ {
+		params["page"] = strconv.Itoa(page)
+		data, err := c.doRequest(endpoint, params)
+		if err != nil {
+			return nil, err
+		}
+
+		var result struct {
+			Data  []Website `json:"data"`
+			Count int       `json:"count"`
+		}
+		if err := json.Unmarshal(data, &result); err != nil {
+			return nil, err
+		}
+		for _, site := range result.Data {
+			if seen[site.ID] {
+				return nil, fmt.Errorf("Umami repeated a website on page %d", page)
+			}
+			seen[site.ID] = true
+		}
+		sites = append(sites, result.Data...)
+		if len(sites) >= result.Count {
+			return sites, nil
+		}
+		if len(result.Data) == 0 {
+			return nil, fmt.Errorf("Umami returned only %d of %d websites", len(sites), result.Count)
 		}
 	}
-
-	data, err := c.doRequest(endpoint, params)
-	if err != nil {
-		return nil, err
-	}
-
-	var result struct {
-		Data []Website `json:"data"`
-	}
-	if err := json.Unmarshal(data, &result); err != nil {
-		return nil, err
-	}
-
-	return result.Data, nil
 }
 
 type Stats struct {

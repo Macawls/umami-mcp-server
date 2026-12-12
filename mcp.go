@@ -288,7 +288,7 @@ func (s *MCPServer) processResourcesRead(rawParams json.RawMessage) (any, *Error
 		return nil, &Error{Code: -32602, Message: fmt.Sprintf("Unknown resource: %s", params.URI)}
 	}
 
-	websites, err := s.client.GetWebsites(false)
+	websites, err := s.client.GetWebsites(true)
 	if err != nil {
 		return nil, &Error{Code: -32603, Message: fmt.Sprintf("Failed to get websites: %v", err)}
 	}

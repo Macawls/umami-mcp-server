@@ -324,6 +324,14 @@ func TestMCPServer_HandleResourcesList(t *testing.T) {
 	}
 }
 
+func TestMCPServer_InvalidIncludeTeams(t *testing.T) {
+	server := NewMCPServer(NewUmamiClient("", "", ""))
+	_, err := server.execGetWebsites(json.RawMessage(`{"includeTeams":"true"}`))
+	if err == nil || err.Code != -32602 {
+		t.Fatalf("expected invalid arguments, got %+v", err)
+	}
+}
+
 func TestMCPServer_HandleResourcesRead(t *testing.T) {
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -331,6 +339,9 @@ func TestMCPServer_HandleResourcesRead(t *testing.T) {
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintln(w, `{"token":"test-token"}`)
 		case "/api/websites":
+			if r.URL.Query().Get("includeTeams") != "true" {
+				t.Error("resource should include team websites")
+			}
 			w.Header().Set("Content-Type", "application/json")
 			fmt.Fprintln(w, `{"data":[{"id":"site1","name":"Test Site",`+
 				`"domain":"example.com","createdAt":"2024-01-01T00:00:00Z"}],`+

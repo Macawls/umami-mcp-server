@@ -1,13 +1,13 @@
 [
   {
     "name": "get_websites",
-    "description": "Get list of all websites configured in Umami. Returns website ID, name, domain, and createdAt timestamp. CRITICAL: Always call this FIRST before any analytics queries to (1) verify the website exists, (2) check when it was created, and (3) ensure you don't request data from before the creation date. Analytics data only exists from createdAt onwards. If UMAMI_TEAM_ID is configured, websites are fetched from that team automatically.",
+    "description": "CRITICAL first step for analytics queries. List websites and their IDs, names, domains and creation dates across all pages. Set includeTeams to true to find shared websites. A configured team ID restricts results to that team. Choose a date range starting on or after the website's createdAt timestamp.",
     "inputSchema": {
       "type": "object",
       "properties": {
         "includeTeams": {
           "type": "boolean",
-          "description": "Set to true to include websites where you are the team owner. Useful when websites are shared across teams and not visible by default.",
+          "description": "Include websites accessible through team membership. A configured team ID takes precedence.",
           "default": false
         }
       }
