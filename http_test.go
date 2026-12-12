@@ -1,12 +1,14 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func setupTestUmamiServer() *httptest.Server {
@@ -22,17 +24,21 @@ func setupTestUmamiServer() *httptest.Server {
 	return httptest.NewServer(mux)
 }
 
-func initializeSession(
-	t *testing.T, handler *HTTPHandler, umamiURL string,
-) string {
-	t.Helper()
+func initializeRequest(umamiURL string) *http.Request {
 	body := `{"jsonrpc":"2.0","id":1,"method":"initialize"}`
 	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
 	req.Header.Set("X-Umami-Host", umamiURL)
 	req.Header.Set("X-Umami-Username", "admin")
 	req.Header.Set("X-Umami-Password", "pass")
+	return req
+}
+
+func initializeSession(
+	t *testing.T, handler *HTTPHandler, umamiURL string,
+) string {
+	t.Helper()
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	handler.ServeHTTP(w, initializeRequest(umamiURL))
 
 	if w.Code != http.StatusOK {
 		t.Fatalf("initialize returned %d: %s", w.Code, w.Body.String())
@@ -356,22 +362,106 @@ func TestHTTP_SessionLimit(t *testing.T) {
 
 	_ = initializeSession(t, handler, umami.URL)
 	_ = initializeSession(t, handler, umami.URL)
+	assertSessionLimit(t, handler, umami.URL)
+}
 
-	body := `{"jsonrpc":"2.0","id":1,"method":"initialize"}`
-	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
-	req.Header.Set("X-Umami-Host", umami.URL)
-	req.Header.Set("X-Umami-Username", "admin")
-	req.Header.Set("X-Umami-Password", "pass")
+func assertSessionLimit(t *testing.T, handler *HTTPHandler, umamiURL string) {
+	t.Helper()
 	w := httptest.NewRecorder()
-	handler.ServeHTTP(w, req)
+	handler.ServeHTTP(w, initializeRequest(umamiURL))
 
 	var resp Response
 	if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
 		t.Fatalf("Failed to parse response: %v", err)
 	}
-	if resp.Error == nil || resp.Error.Code != -32603 {
+	if resp.Error == nil || resp.Error.Code != -32603 || resp.Error.Message != "Maximum sessions reached" {
 		t.Errorf("Expected -32603 error for session limit, got: %v", resp.Error)
 	}
+}
+
+func sessionPost(handler *HTTPHandler, id, body string) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/mcp", strings.NewReader(body))
+	req.Header.Set("Mcp-Session-Id", id)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	return w
+}
+
+func TestHTTP_IdleSessionExpiry(t *testing.T) {
+	umami := setupTestUmamiServer()
+	defer umami.Close()
+	h := NewHTTPHandler(nil, 1)
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	id := initializeSession(t, h, umami.URL)
+	const list = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+	const notify = `{"jsonrpc":"2.0","method":"notifications/initialized"}`
+
+	now = now.Add(20 * time.Minute)
+	if got := sessionPost(h, id, list).Code; got != http.StatusOK {
+		t.Fatalf("active request returned %d", got)
+	}
+	now = now.Add(20 * time.Minute)
+	if got := sessionPost(h, id, notify).Code; got != http.StatusAccepted {
+		t.Fatalf("notification returned %d", got)
+	}
+	now = now.Add(20 * time.Minute)
+	assertSessionLimit(t, h, umami.URL)
+	now = now.Add(10 * time.Minute)
+	_ = initializeSession(t, h, umami.URL)
+	if got := sessionPost(h, id, list).Code; got != http.StatusNotFound {
+		t.Fatalf("expired session returned %d", got)
+	}
+}
+
+func TestHTTP_ExpiredSessionBeforeSweep(t *testing.T) {
+	umami := setupTestUmamiServer()
+	defer umami.Close()
+	h := NewHTTPHandler(nil, 1)
+	h.idleTimeout = time.Minute
+	now := time.Now()
+	h.now = func() time.Time { return now }
+	id := initializeSession(t, h, umami.URL)
+	now = now.Add(time.Minute)
+	const list = `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`
+	if got := sessionPost(h, id, list).Code; got != http.StatusNotFound {
+		t.Fatalf("expired session returned %d", got)
+	}
+	_ = initializeSession(t, h, umami.URL)
+}
+
+func TestHTTP_ConcurrentLoginAndCancellation(t *testing.T) {
+	started := make(chan struct{})
+	unblock := make(chan struct{})
+	slow := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, _ *http.Request) {
+		close(started)
+		<-unblock
+	}))
+	defer slow.Close()
+	defer close(unblock)
+	umami := setupTestUmamiServer()
+	defer umami.Close()
+	h := NewHTTPHandler(nil, 1)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		h.ServeHTTP(httptest.NewRecorder(), initializeRequest(slow.URL).WithContext(ctx))
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("login did not reach Umami")
+	}
+	assertSessionLimit(t, h, umami.URL)
+	cancel()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("canceled login did not release its slot")
+	}
+	_ = initializeSession(t, h, umami.URL)
 }
 
 func TestHTTP_SessionLimitAfterDelete(t *testing.T) {

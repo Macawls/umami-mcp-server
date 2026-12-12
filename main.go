@@ -35,6 +35,20 @@ type Error struct {
 	Message string `json:"message"`
 }
 
+func newHTTPHandlerFromEnv() *HTTPHandler {
+	origins := parseOrigins(os.Getenv("ALLOWED_ORIGINS"))
+	maxSessions, _ := strconv.Atoi(os.Getenv("MAX_SESSIONS"))
+	handler := NewHTTPHandler(origins, maxSessions)
+	if v := os.Getenv("SESSION_IDLE_TIMEOUT"); v != "" {
+		timeout, err := time.ParseDuration(v)
+		if err != nil || timeout <= 0 {
+			log.Fatal("SESSION_IDLE_TIMEOUT must be a positive duration such as 30m")
+		}
+		handler.idleTimeout = timeout
+	}
+	return handler
+}
+
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "-v" || os.Args[1] == "--version") {
 		fmt.Printf("umami-mcp %s (%s) built %s\n", version, commit, date)
@@ -52,12 +66,8 @@ func main() {
 		if port == "" {
 			port = "8080"
 		}
-		origins := parseOrigins(os.Getenv("ALLOWED_ORIGINS"))
-		maxSessions := 0
-		if v := os.Getenv("MAX_SESSIONS"); v != "" {
-			maxSessions, _ = strconv.Atoi(v)
-		}
-		handler := NewHTTPHandler(origins, maxSessions)
+		handler := newHTTPHandlerFromEnv()
+		go handler.reapIdleSessions()
 		mux := http.NewServeMux()
 		mux.Handle("/mcp", handler)
 		mux.HandleFunc("/.well-known/mcp/server-card.json", handler.handleServerCard)

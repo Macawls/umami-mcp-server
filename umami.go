@@ -75,6 +75,10 @@ func validateBaseURL(baseURL string) error {
 }
 
 func (c *UmamiClient) Authenticate() error {
+	return c.authenticate(context.Background())
+}
+
+func (c *UmamiClient) authenticate(ctx context.Context) error {
 	if err := validateBaseURL(c.baseURL); err != nil {
 		return err
 	}
@@ -89,7 +93,7 @@ func (c *UmamiClient) Authenticate() error {
 
 	data, _ := json.Marshal(payload)
 
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, c.baseURL+"/api/auth/login", bytes.NewReader(data))
